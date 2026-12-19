@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws simplehome-browser.png (256 px): SimpleHome's command-prompt mark (the chevron and
+"""Draws icon.png (256 px): SimpleHome's command-prompt mark (the chevron and
 cursor from its favicon, same colours) inside a ring, the browser's addition. Needs pycairo.
 The PNG is committed; run this only if the mark changes."""
 import math
@@ -42,6 +42,6 @@ cr.stroke()
 rounded(35, 37, 49, 43.5, 3.25)
 cr.set_source_rgb(*rgb(ACCENT))
 cr.fill()
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "simplehome-browser.png")
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "icon.png")
 surf.write_to_png(out)
 print("wrote", os.path.normpath(out))

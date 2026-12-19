@@ -1,59 +1,47 @@
-#!/usr/bin/env bash
-# Install SimpleHome Browser from an AppImage: puts it in ~/Applications, a `simplehome-browser`
-# command in ~/.local/bin, and an entry in the app launcher. With --default it also becomes the
-# default web browser (links from other apps, and Omarchy's Super+Shift+B, open in it).
-#
-#   ./install.sh [path/to/SimpleHome-Browser-x86_64.AppImage] [--default]
+#!/bin/bash
+# Installs SimpleHome Browser for this user. Run it again to update. A 1.x installed before it is kept,
+# as "SimpleHome Browser (old)" and simplehome-browser-old.
 set -euo pipefail
-
-src="$(cd "$(dirname "$0")" && pwd)"
-data="${XDG_DATA_HOME:-$HOME/.local/share}"
-image="" default=0
-for a in "$@"; do
-  case "$a" in
-    --default) default=1 ;;
-    *) image="$a" ;;
-  esac
-done
-[[ -z $image ]] && for c in "$src/SimpleHome-Browser-x86_64.AppImage" "$src/dist/SimpleHome-Browser-x86_64.AppImage" "$PWD/SimpleHome-Browser-x86_64.AppImage"; do
-  [[ -f $c ]] && { image="$c"; break; }
-done
-[[ -f $image ]] || { echo "Usage: ./install.sh [path/to/SimpleHome-Browser-x86_64.AppImage] [--default]" >&2; exit 1; }
-
-if ! python3 -c 'import gi; gi.require_version("WebKit2", "4.1")' 2>/dev/null; then
-  echo "SimpleHome Browser needs python-gobject and webkit2gtk-4.1:  sudo pacman -S python-gobject webkit2gtk-4.1" >&2
-  exit 1
+here="$(dirname "$(readlink -f "$0")")"; home="${HOME:?}"
+lib="$home/.local/lib/simplehome-next"; bin="$home/.local/bin/simplehome-browser"; apps="$home/.local/share/applications"; icons="$home/.local/share/icons/hicolor/256x256/apps"
+compgen -c electron | grep -qE '^electron[0-9]+$' || echo "Note: it needs Electron to run:  sudo pacman -S electron43"
+mkdir -p "$lib" "$home/.local/bin" "$apps" "$icons"
+if [[ -f $bin && ! -L $bin ]]; then  # 1.x: a small script that starts its AppImage
+  mv "$bin" "$bin-old"
+  if [[ -f $icons/simplehome-browser.png ]]; then cp "$icons/simplehome-browser.png" "$icons/simplehome-browser-old.png"; fi
+  if [[ -f $apps/simplehome-browser.desktop ]]; then
+    sed -e "s#$bin#$bin-old#; s#^Name=SimpleHome Browser#& (old)#; s#^Icon=simplehome-browser#&-old#; /^MimeType=/d" "$apps/simplehome-browser.desktop" >"$apps/simplehome-browser-old.desktop"
+  fi
+  echo "Kept the old version as SimpleHome Browser (old)"
 fi
+for part in app lib ui home; do install -Dm644 -t "$lib/$part" $(find "$here/$part" -maxdepth 1 -type f); done
+cp "$here"/{main.js,package.json,icon.png,run} "$lib/"
+chmod 755 "$lib/run"
+ln -sfn "$lib/run" "$bin"
+cp "$here/icon.png" "$icons/simplehome-browser.png"
+cat >"$apps/simplehome-browser.desktop" <<D
+[Desktop Entry]
+Type=Application
+Name=SimpleHome Browser
+GenericName=Web Browser
+Comment=A tabbed web browser with SimpleHome as its new tab page
+Exec=$bin %U
+Icon=simplehome-browser
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/about;x-scheme-handler/unknown;
+StartupWMClass=simplehome-browser
+StartupNotify=true
+Keywords=web;browser;internet;tabs;
+Actions=new-window;private-window;
 
-mkdir -p "$HOME/Applications" "$HOME/.local/bin" "$data/applications" "$data/icons/hicolor/256x256/apps"
-# copy then rename, so a running copy of the old AppImage isn't overwritten in place ("Text file busy")
-install -m 755 "$image" "$HOME/Applications/.SimpleHome-Browser-x86_64.AppImage.new"
-mv -f "$HOME/Applications/.SimpleHome-Browser-x86_64.AppImage.new" "$HOME/Applications/SimpleHome-Browser-x86_64.AppImage"
-# a command named like the window class, so launchers that look the window up by command find it
-cat >"$HOME/.local/bin/simplehome-browser" <<CMD
-#!/bin/sh
-exec "$HOME/Applications/SimpleHome-Browser-x86_64.AppImage" "\$@"
-CMD
-chmod 755 "$HOME/.local/bin/simplehome-browser"
+[Desktop Action new-window]
+Name=New Window
+Exec=$bin --new-window
 
-# the launcher entry and icon: from beside this script (a clone of the repo), else out of the AppImage
-desktop="$src/simplehome-browser.desktop" png="$src/simplehome-browser.png"
-if [[ ! -f $desktop || ! -f $png ]]; then
-  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-  (cd "$tmp" && "$HOME/Applications/SimpleHome-Browser-x86_64.AppImage" --appimage-extract 'simplehome-browser.*' >/dev/null)
-  desktop="$tmp/squashfs-root/simplehome-browser.desktop" png="$tmp/squashfs-root/simplehome-browser.png"
-fi
-cp "$png" "$data/icons/hicolor/256x256/apps/simplehome-browser.png"
-gtk-update-icon-cache "$data/icons/hicolor" &>/dev/null || true
-
-sed "s|^Exec=simplehome-browser|Exec=$HOME/.local/bin/simplehome-browser|" "$desktop" >"$data/applications/simplehome-browser.desktop"
-update-desktop-database "$data/applications" &>/dev/null || true
-echo "Installed SimpleHome Browser to ~/Applications and the app launcher (command: simplehome-browser)."
-
-if (( default )); then
-  xdg-settings set default-web-browser simplehome-browser.desktop
-  for t in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
-    xdg-mime default simplehome-browser.desktop "$t"
-  done
-  echo "SimpleHome Browser is now the default web browser."
-fi
+[Desktop Action private-window]
+Name=New Private Window
+Exec=$bin --private-window
+D
+update-desktop-database "$apps" 2>/dev/null || true
+echo "Installed. Start it from the app launcher (SimpleHome Browser) or with: simplehome-browser"

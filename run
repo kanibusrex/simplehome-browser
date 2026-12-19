@@ -1,0 +1,20 @@
+#!/bin/bash
+# Starts SimpleHome Browser with the newest Electron the system has (pacman: electron43 and up).
+here="$(dirname "$(readlink -f "$0")")"
+for a in "$@"; do
+  case "$a" in  # answered here: launchers (Omarchy's among them) ask for --help at every start
+    --version) sed -n 's/.*"version": "\(.*\)".*/SimpleHome Browser \1/p' "$here/package.json"; exit ;;
+    --help|-h|--help-all) echo "Usage: simplehome-browser [--new-window] [--private-window | --incognito] [URL…]"; exit ;;
+  esac
+done
+electron="${ELECTRON:-$(compgen -c electron | grep -E '^electron[0-9]+$' | sort -V | tail -1)}"
+if [[ -z $electron ]]; then
+  msg="SimpleHome Browser needs Electron:  sudo pacman -S electron43"
+  command -v notify-send >/dev/null && notify-send "SimpleHome Browser" "$msg"
+  echo "$msg" >&2; exit 1
+fi
+# 1Password's op describes who is asking by walking up to the session's leader, and the app refuses
+# when that program has gone, as an app launcher's helper soon has. So lead a session of our own,
+# except in a terminal, whose shell stays.
+[[ -t 0 ]] || exec setsid "$electron" "$here" "$@"
+exec "$electron" "$here" "$@"
