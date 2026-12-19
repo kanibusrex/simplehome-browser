@@ -11,10 +11,8 @@ import re
 import shutil
 import subprocess
 import sys
-import threading
 import time
 import urllib.parse
-import urllib.request
 
 import gi
 
@@ -32,7 +30,7 @@ import onscreen  # noqa: E402
 import passwords  # noqa: E402
 import popups  # noqa: E402
 
-VERSION = "1.11.2"
+VERSION = "1.12.0"
 APP_ID = "dev.simplehome.Browser"
 NAME = "SimpleHome Browser"
 DESKTOP_ID = "simplehome-browser.desktop"
@@ -287,7 +285,8 @@ class SavedBookmarks:
 class Blocker:
     """Keeps the compiled WebKit content blocker up to date and hands it to every tab."""
     ID = "simplehome-lists"
-    MAX_AGE = 24 * 3600
+    MAX_AGE = 4 * 24 * 3600  # what EasyList's own "Expires" line asks for
+    QUIET_CHECKS = 6  # × 10 s without a page loading before a routine refresh starts
     MAX_WAIT = 1500  # ms a first page waits for the stored filter at most
 
     def __init__(self, app):
@@ -298,8 +297,18 @@ class Blocker:
         self.waiting = []
         self.busy = False
         self.status = "Loading filter lists…"
-        self.store = WebKit2.UserContentFilterStore.new(os.path.join(CACHE, "filters"))
-        self.lists_dir = os.path.join(CACHE, "lists")
+        self._waiting_quiet, self._quiet = False, 0
+        # with the data, not in ~/.cache: disk cleaners empty that, and without its filter the
+        # browser starts unprotected and spends its first minute rebuilding it
+        self.store_dir = os.path.join(DATA, "filters")
+        self.lists_dir = os.path.join(DATA, "lists")
+        for old, new in ((os.path.join(CACHE, "filters"), self.store_dir), (os.path.join(CACHE, "lists"), self.lists_dir)):
+            if os.path.isdir(old) and not os.path.exists(new):  # kept in the cache before 1.12
+                try:
+                    shutil.move(old, new)
+                except OSError as e:
+                    log("couldn't move", old, e)
+        self.store = WebKit2.UserContentFilterStore.new(self.store_dir)
         self.listeners = []
 
     @property
@@ -358,7 +367,14 @@ class Blocker:
 
     def start(self):
         self.store.load(self.ID, None, self._loaded)
-        GLib.timeout_add_seconds(6 * 3600, lambda: (self.update(), True)[1])
+        GLib.timeout_add_seconds(6 * 3600, lambda: (self.refresh_if_stale(), True)[1])
+
+    def stale(self):
+        return time.time() - (self.prefs.data.get("blockinfo") or {}).get("when", 0) > self.MAX_AGE
+
+    def refresh_if_stale(self):
+        if self.stale():
+            self.update_when_quiet()
 
     def _loaded(self, store, res):
         try:
@@ -371,12 +387,13 @@ class Blocker:
             self.status = self.describe(info)
             self.app.refilter()
         self.release()
-        stale = time.time() - info.get("when", 0) > self.MAX_AGE
         # a filter from before 1.10 has every-site hiding in it ("generic" missing)
-        if (not self.filter or stale or info.get("lists") != sorted(self.wanted())
+        if (not self.filter or info.get("lists") != sorted(self.wanted())
                 or info.get("generic", True) != self.hide_everywhere):
-            # give the first page a head start before the heavy lifting
-            GLib.timeout_add_seconds(3 if self.filter else 1, lambda: self.update() and False)
+            # nothing (or the wrong thing) is being blocked: build now, behind the first page
+            GLib.timeout_add_seconds(1, lambda: self.update() and False)
+        else:
+            self.refresh_if_stale()
         self.notify()
 
     def describe(self, info):
@@ -389,109 +406,74 @@ class Blocker:
         return f"{info['rules']:,} rules · lists updated {age}"
 
     def update(self, force=False):
+        """Rebuild the filter in a low-priority program of its own (filterbuild.py)."""
         if self.busy:
             return False
-        self.busy = True
-        self.status = "Updating filter lists…"
-        self.notify()
-        keys = self.wanted()
-        threading.Thread(target=self._fetch_and_build, args=(keys, force, self.hide_everywhere), daemon=True).start()
-        return True
-
-    def _fetch_and_build(self, keys, force, generic):
-        os.makedirs(self.lists_dir, exist_ok=True)
-        texts, failed = [], []
-        for k in keys:
-            path = os.path.join(self.lists_dir, k + ".txt")
-            fresh = os.path.exists(path) and time.time() - os.path.getmtime(path) < self.MAX_AGE
-            if force or not fresh:
-                try:
-                    req = urllib.request.Request(adblock.LISTS[k]["url"], headers={"User-Agent": f"SimpleHome-Browser/{VERSION}"})
-                    with urllib.request.urlopen(req, timeout=40) as r:
-                        body = r.read().decode("utf-8", "replace")
-                    if "[Adblock" not in body[:200] and "!" not in body[:50]:
-                        raise ValueError("not a filter list")
-                    with open(path + ".tmp", "w") as f:
-                        f.write(body)
-                    os.replace(path + ".tmp", path)
-                except (OSError, ValueError) as e:
-                    log("list fetch failed", k, e)
-                    failed.append(adblock.LISTS[k]["name"])
-            try:
-                with open(path) as f:
-                    texts.append(f.read())
-            except OSError:
-                pass
-        if keys and not texts:
-            GLib.idle_add(self._done, None, "Couldn't download the filter lists" + (f" ({', '.join(failed)})" if failed else ""))
-            return
-        t = time.time()
-        rules, stats = adblock.build(texts, generic_hide=generic)
-        log("built", stats["rules"], "rules in", round(time.time() - t, 1), "s;",
-            stats["generic_left_out"], "every-site hiding selectors left out")
-        GLib.idle_add(self._validate, rules, keys, failed, generic)
-
-    def _validate(self, rules, keys, failed, generic):
-        """WebKit skips a whole selector list over one selector it can't parse, so find those
-        first with WebKit's own parser, in a page no one sees."""
-        sels = set()
-        for s in adblock.selectors_of(rules):
-            sels.update(adblock.split_selectors(s))
-        view = WebKit2.WebView(web_context=self.app.context)
-        script = ("(() => { const bad = []; for (const s of %s) { try { document.querySelector(s) }"
-                  " catch (e) { bad.push(s) } } return JSON.stringify(bad) })()" % json.dumps(sorted(sels)))
-
-        def done(v, res):
-            try:
-                bad = set(json.loads(v.evaluate_javascript_finish(res).to_string()))
-            except (GLib.Error, ValueError):
-                bad = set()
-            log("invalid selectors", len(bad))
-            # destroy() alone left its page process running (~140 MB) until the browser quit
-            self._check_view = v._keep = None
-            v.terminate_web_process()
-            v.destroy()
-            threading.Thread(target=self._compile, args=(rules, bad, keys, failed, generic), daemon=True).start()
-
-        def loaded(v, ev):
-            if ev == WebKit2.LoadEvent.FINISHED:
-                v.disconnect_by_func(loaded)
-                v.evaluate_javascript(script, -1, None, None, None, done)
-        view.connect("load-changed", loaded)
-        view.load_html("<!doctype html><title>check</title>", "about:blank")
-        view._keep = view  # kept alive until done
-        self._check_view = view
-        return False
-
-    def _compile(self, rules, bad, keys, failed, generic):
-        rules = adblock.drop_selectors(rules, bad)
-        data = GLib.Bytes.new(json.dumps(rules, separators=(",", ":")).encode())
-        GLib.idle_add(self._save, data, len(rules), keys, failed, generic)
-
-    def _save(self, data, count, keys, failed, generic):
-        t = time.time()
-
-        def saved(store, res):
-            try:
-                self.filter = store.save_finish(res)
-            except GLib.Error as e:
-                self._done(None, "Couldn't compile the filter lists: " + e.message)
-                return
-            log("compiled in", round(time.time() - t, 1), "s")
-            info = {"when": time.time(), "rules": count, "lists": sorted(keys), "generic": generic}
-            self.prefs.data["blockinfo"] = info
-            self.prefs.changed()
-            self._done(self.filter, self.describe(info) + (f" · couldn't refresh {', '.join(failed)}" if failed else ""))
+        keys, generic = self.wanted(), self.hide_everywhere
         if not keys:
             self.store.remove(self.ID, None, lambda s, r: None)
             self.prefs.data["blockinfo"] = {"when": time.time(), "rules": 0, "lists": [], "generic": generic}
+            self.prefs.changed()
             self.filter = None
-            self._done(None, "No lists turned on")
-            return False
-        self.store.save(self.ID, data, None, saved)
-        return False
+            self._done("No lists turned on")
+            return True
+        self.busy = True
+        self.status = "Updating filter lists…"
+        self.notify()
+        job = {"keys": keys, "force": force, "generic": generic, "lists_dir": self.lists_dir,
+               "store_dir": self.store_dir, "id": self.ID, "max_age": self.MAX_AGE,
+               "agent": f"SimpleHome-Browser/{VERSION}"}
+        t = time.time()
 
-    def _done(self, flt, status):
+        def built(proc, res):
+            try:
+                out = json.loads(proc.communicate_utf8_finish(res)[1])
+            except (GLib.Error, ValueError, TypeError):
+                out = {"error": "Couldn't update the filter lists", "failed": []}
+            log("filter build took", round(time.time() - t, 1), "s:", out)
+            names = ", ".join(out["failed"])
+            if out.get("error"):
+                self._done(out["error"] + (f" ({names})" if names else ""))
+                return
+            info = {"when": time.time(), "rules": out["rules"], "lists": sorted(keys), "generic": generic}
+
+            def loaded(store, res):
+                try:
+                    self.filter = store.load_finish(res)
+                except GLib.Error as e:
+                    self._done("Couldn't load the filter lists: " + e.message)
+                    return
+                self.prefs.data["blockinfo"] = info
+                self.prefs.changed()
+                self._done(self.describe(info) + (f" · couldn't refresh {names}" if names else ""))
+            self.store.load(self.ID, None, loaded)
+        try:
+            self.builder = Gio.Subprocess.new([sys.executable, "-I", os.path.join(HERE, "filterbuild.py"), json.dumps(job)],
+                                              Gio.SubprocessFlags.STDOUT_PIPE)
+            self.builder.communicate_utf8_async(None, None, built)
+        except GLib.Error as e:
+            self._done("Couldn't update the filter lists: " + e.message)
+        return True
+
+    def update_when_quiet(self):
+        """Refresh an ageing filter once the browser has been up a minute and no page has been
+        loading for a while. The old one keeps working until then."""
+        def check():
+            if any(t.view.is_loading() for w in self.app.windows() for t in w.tabs):
+                self._quiet = 0
+            else:
+                self._quiet += 1
+            if self._quiet < self.QUIET_CHECKS:
+                return True
+            self._waiting_quiet = False
+            self.update()
+            return False
+        if self.busy or self._waiting_quiet:
+            return
+        self._waiting_quiet, self._quiet = True, 0
+        GLib.timeout_add_seconds(10, check)
+
+    def _done(self, status):
         self.busy = False
         self.status = status
         self.app.refilter()
