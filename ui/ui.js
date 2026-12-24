@@ -100,6 +100,19 @@ browser.on('state', s => {
   $('down').hidden = !s.anyDownloads; $('down').querySelector('span').textContent = s.downloads || '';
 });
 
+// -- right-click in any of the chrome's text boxes: Cut, Copy, Paste
+let menuUp = false;  // coming back from that menu mustn't change what's selected in the address bar
+document.addEventListener('contextmenu', e => {
+  const i = e.target.closest('input:not([type=checkbox])');
+  if (!i) return;
+  e.preventDefault();
+  setTimeout(() => {  // after the address bar has selected its text, when this click is what focused it
+    menuUp = i === url;
+    tell('edit-menu', { selected: i.selectionStart !== i.selectionEnd, any: !!i.value, secret: i.type === 'password' });
+  });
+});
+for (const what of ['pointerdown', 'keydown']) document.addEventListener(what, () => { menuUp = false; }, true);
+
 // -- the address bar and its suggestions
 let typed = false, offers = [], pick = -1;
 const list = $('suggest');
@@ -118,7 +131,7 @@ const short = u => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 const go = text => { typed = false; suggest([]); url.blur(); tell('go', text); };
 browser.on('suggest', s => { if (document.activeElement === url && typed && url.value === s.for) suggest(s.items); });
 browser.on('focus-address', () => { url.focus(); url.select(); });
-url.onfocus = () => { tell('typing', true); setTimeout(() => { if (!typed) url.select(); }); };
+url.onfocus = () => { const back = menuUp; menuUp = false; tell('typing', true); if (!back) setTimeout(() => { if (!typed) url.select(); }); };
 url.onblur = () => { suggest([]); tell('typing', false); if (!typed) url.value = state.url; };
 let wait;
 url.oninput = () => { typed = true; clearTimeout(wait); wait = setTimeout(() => tell('typed', url.value), 40); };

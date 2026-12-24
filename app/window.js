@@ -97,7 +97,7 @@ export class Window {
     else if (!this.shown && x <= 2 && this.sideways) this.reveal('side');
     else if (this.shown && !this.keep() && !this.hideTimer) this.hideSoon();  // the page only hears the pointer once it's off the chrome
   }
-  keep() { return this.over.size > 0 || this.typing; }
+  keep() { return this.over.size > 0 || this.typing || this.editing; }
   reveal(which) {
     this.stay();
     if (!this.hides || this.pageFull || this.shown === which) return;
@@ -393,6 +393,15 @@ export class Window {
     if (!t.isHome) items.push({ label: 'Copy Page Address', click: () => this.copyAddress() });
     items.push({ label: 'Inspect', click: () => c.inspectElement(p.x, p.y) });
     Menu.buildFromTemplate(items).popup({ window: this.base });
+  }
+  editMenu({ selected, any, secret }) {  // for the chrome's own text boxes
+    const c = this.ui.webContents, act = what => () => { c.focus(); c[what](); };
+    this.editing = true;  // an auto-hidden toolbar stays out while the menu is up
+    Menu.buildFromTemplate([
+      { label: 'Cut', enabled: selected && !secret, click: act('cut') }, { label: 'Copy', enabled: selected && !secret, click: act('copy') },
+      { label: 'Paste', enabled: clipboard.availableFormats().some(f => f.startsWith('text/')), click: act('paste') }, { type: 'separator' },
+      { label: 'Select All', enabled: any, click: act('selectAll') },
+    ]).popup({ window: this.base, callback: () => { this.editing = false; if (this.shown && !this.keep()) this.hideSoon(600); } });
   }
   tabMenu(t) {
     Menu.buildFromTemplate([

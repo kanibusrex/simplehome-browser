@@ -280,7 +280,7 @@ class Browser {
     const acts = {
       back: () => c?.navigationHistory.goBack(), forward: () => c?.navigationHistory.goForward(), home: () => t?.load(HOME), reload: () => t?.loading ? c?.stop() : t?.reload(),
       'new-tab': () => w.newTab(), menu: () => this.menu(w, Math.round(a.x), Math.round(a.y)), fill: () => this.passwords.fill(w), copy: () => w.copyAddress(), zoom: () => t?.zoom(0), open: () => w.open(String(a)),
-      show: () => { w.show(tab(a)); if (w.shown === 'side') w.hideSoon(400); }, close: () => { const o = tab(a); if (o) w.closeTab(o); }, 'tab-menu': () => { const o = tab(a); if (o) w.tabMenu(o); }, move: () => { const o = tab(a.id); if (o) w.move(o, a.to); },
+      show: () => { w.show(tab(a)); if (w.shown === 'side') w.hideSoon(400); }, close: () => { const o = tab(a); if (o) w.closeTab(o); }, 'edit-menu': () => w.editMenu(a), 'tab-menu': () => { const o = tab(a); if (o) w.tabMenu(o); }, move: () => { const o = tab(a.id); if (o) w.move(o, a.to); },
       go: () => w.go(String(a)), visit: () => { w.popClosed(); if (a.newTab) w.newTab(String(a.url), { background: true, after: t }); else { t?.load(String(a.url)); c?.focus(); } },
       typing: () => { w.typing = !!a; if (a) this.preconnect(w, ENGINES[p.engine]?.[1]); else if (w.shown) w.hideSoon(); },
       typed: () => { w.post('suggest', { for: a, items: w.typing ? this.history.suggest(String(a), this.bookmarks) : [] }); if (String(a).length > 2) this.preconnect(w, this.resolve(String(a))); },
