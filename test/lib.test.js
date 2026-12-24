@@ -92,6 +92,17 @@ test('1Password: the password goes in on stdin only', async t => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'stdin'), 'utf8')).fields[1].value, 'hunter2');
   assert.ok(!fs.readFileSync(path.join(d, 'args'), 'utf8').includes('hunter2') && !fs.readFileSync(path.join(d, 'log'), 'utf8').includes('hunter2'));
 });
+test('1Password: with the desktop app closed, it is opened and asked again until it answers', async t => {
+  const d = temp(t), exe = path.join(d, 'op'), app = path.join(d, 'app');
+  fs.writeFileSync(exe, `#!/bin/sh\necho x >> ${d}/tries\nif [ -f ${d}/opened ] && [ $(wc -l < ${d}/tries) -ge 3 ]; then echo '[]'; else echo "[ERROR] 2026/12/23 22:00:00 connecting to desktop app: cannot connect to 1Password app, make sure it is running" >&2; exit 1; fi\n`, { mode: 0o755 });
+  fs.writeFileSync(app, `#!/bin/sh\necho "$@" >> ${d}/opened\n`, { mode: 0o755 });
+  const op = new OnePassword({ exe, app, running: () => false, wait: 5000 });
+  assert.deepEqual(await op.logins(), []);
+  assert.equal(fs.readFileSync(path.join(d, 'opened'), 'utf8'), '--force-device-scale-factor=1\n');  // opened once
+  fs.writeFileSync(exe, `#!/bin/sh\necho x >> ${d}/no\necho 'authorization prompt dismissed' >&2; exit 1\n`, { mode: 0o755 });
+  await assert.rejects(op.logins(true), { kind: 'retry' });
+  assert.equal(fs.readFileSync(path.join(d, 'no'), 'utf8'), 'x\n');  // a "no" isn't asked again
+});
 test('which windows Hyprland shows', () => {
   const mon = [{ activeWorkspace: { id: 1 }, specialWorkspace: { id: 0 } }];
   const c = (title, ws, more) => ({ pid: 7, title, address: title, workspace: { id: ws }, ...more });

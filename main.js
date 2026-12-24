@@ -258,6 +258,7 @@ class Browser {
       { label: 'Downloads', click: () => w.open('downloads') }, sep,
       { label: 'Search With', submenu: Object.entries(ENGINES).map(([key, [label]]) => ({ label, type: 'radio', checked: p.engine === key, click: () => this.setEngine(key) })) },
       { label: '1Password', enabled: this.passwords.op.available, submenu: [
+        { label: 'Open the 1Password App', enabled: !!this.passwords.op.app, click: () => this.passwords.op.openApp() }, sep,
         flag('Fill Logins (Ctrl+Shift+L)', 'op_fill', p.op_fill !== false, () => this.refresh()), flag('Offer to Save New Logins', 'op_save', p.op_save !== false)] },
       { label: 'Sleep Background Tabs', submenu: SLEEP_CHOICES.map(([m, label]) => ({ label, type: 'radio', checked: this.sleepMinutes === m,
         click: () => { p.sleep_minutes = m; this.prefs.changed(); for (const o of this.tabs()) if (o !== o.win.current) this.sleepLater(o); } })) },
@@ -295,7 +296,7 @@ class Browser {
       rename: () => { this.bookmarks.rename(String(a.url), String(a.title)); }, unmark: () => { this.bookmarks.remove(String(a)); this.refresh(); },
       download: () => this.downloads.act(a.id, a.what), 'downloads-folder': () => execFile('xdg-open', [this.downloads.folder], () => {}),
       'forget-perms': () => { if (p.perms) delete p.perms[String(a)]; this.prefs.changed(); },
-      login: () => this.passwords.choose(w, a), 'login-again': () => this.passwords.fill(w, true), 'save-login': () => w.saveAnswer(a),
+      login: () => this.passwords.choose(w, a), 'login-again': () => this.passwords.fill(w, true), 'open-1password': () => this.passwords.op.openApp(), 'save-login': () => w.saveAnswer(a),
       find: () => w.findText(String(a.text), a.way), 'key-find': () => w.find(), 'find-close': () => { w.findClose(); w.focusPage(); }, size: () => w.noteSize(Math.ceil(a.w), Math.ceil(a.h)),
     };
     if (Object.hasOwn(acts, what)) acts[what]();

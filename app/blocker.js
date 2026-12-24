@@ -5,7 +5,9 @@ import { Worker } from 'node:worker_threads';
 import { isWeb, siteKey } from '../lib/address.js';
 import { Engine, FORMAT } from '../lib/engine.js';
 
-export const LISTS = { easylist: ['EasyList', 'Ads'], easyprivacy: ['EasyPrivacy', 'Trackers and analytics'], annoyances: ['Annoyances', 'Cookie notices, pop-ups, social widgets'] };
+export const LISTS = { easylist: ['EasyList', 'Ads'], easyprivacy: ['EasyPrivacy', 'Trackers and analytics'], ublock: ['uBlock filters', 'More ads, fixes for pages'],
+  annoyances: ['Annoyances', 'Cookie notices, pop-ups, social widgets'] };
+const USUAL = ['easylist', 'easyprivacy', 'ublock'];
 const MAX_AGE = 4 * 86400e3;  // what EasyList's own "Expires" line asks for
 const QUIET = 60e3;           // a routine refresh waits until no page has been loading for this long
 
@@ -13,9 +15,12 @@ export class Blocker {
   // isLoading(): whether any page is loading now
   constructor(prefs, dir, { changed, isLoading }) {
     Object.assign(this, { prefs, dir, changed, isLoading, engine: null, count: 0, busy: false, error: '', lastLoading: Date.now() });
+    // uBlock's list is newer than the setting: turned on once for those who had chosen their lists before it
+    const p = prefs.data;
+    if (!p.ublock_added) { if (Array.isArray(p.lists) && p.lists.length && !p.lists.includes('ublock')) p.lists.push('ublock'); p.ublock_added = true; prefs.changed(); }
   }
 
-  get wanted() { const l = this.prefs.data.lists; return (Array.isArray(l) ? l : ['easylist', 'easyprivacy']).filter(k => Object.hasOwn(LISTS, k)).sort(); }
+  get wanted() { const l = this.prefs.data.lists; return (Array.isArray(l) ? l : USUAL).filter(k => Object.hasOwn(LISTS, k)).sort(); }
   get file() { return path.join(this.dir, 'compiled.json'); }
   age() { try { return Date.now() - fs.statSync(this.file).mtimeMs; } catch { return Infinity; } }
 
@@ -36,10 +41,10 @@ export class Blocker {
     const json = name => JSON.parse(fs.readFileSync(path.join(this.dir, name), 'utf8'));
     try {
       const data = json('compiled.json');
-      if (data.format !== FORMAT) return false;
+      if (data.format !== FORMAT && data.format !== 2) return false;  // 2 still works, until it's been made again
       this.engine = new Engine(data, this.prefs.data.hide_everywhere ? json('generic.json') : []);
       this.count = data.count;
-      return data.lists.join() === this.wanted.join();
+      return data.format === FORMAT && data.lists.join() === this.wanted.join();
     } catch { return false; }
   }
 

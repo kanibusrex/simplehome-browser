@@ -31,8 +31,8 @@ the browser offers when a page reaches Google's sign-in. It needs `python-gobjec
 - Tabs on the side or on top, pinned tabs, drag to reorder, several windows, private windows
 - Background tabs sleep, right away or after a while; waking brings back history, scroll position and typed text
 - Toolbar and tabs that hide until the pointer touches the top or left edge
-- Ad and tracker blocking with EasyList, EasyPrivacy and Fanboy's Annoyances, refreshed every 4 days; off per site
-- Fill and save logins with 1Password (`op`), only when you ask and only on the login's own site
+- Ad and tracker blocking with EasyList, EasyPrivacy, uBlock Origin's own filters (the parts that don't need its scripts) and Fanboy's Annoyances, refreshed every 4 days; off per site
+- Fill and save logins with 1Password (`op`, through the 1Password desktop app, which it opens if it's closed), only when you ask and only on the login's own site
 - YouTube videos in mpv (Ctrl+Shift+M), bookmarks, downloads, find, zoom per site, remembered permissions
 - Follows the Omarchy theme live; pages on a workspace you've left stop working in the background
 

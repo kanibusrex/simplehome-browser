@@ -256,7 +256,7 @@ const draw = {
   login: d => [
     el('h2', { textContent: d.text }), d.detail && el('p', { textContent: d.detail }),
     d.items && el('div', { className: 'list' }, ...d.items.map(i => item(i.title, i.username, () => tell('login', i.id)))),
-    d.again && button(d.again, () => tell('login-again')),
+    (d.again || d.app) && el('div', { className: 'buttons' }, d.app && button('Open 1Password', () => { tell('open-1password'); close(); }), d.again && button(d.again, () => tell('login-again'))),
   ],
 };
 browser.on('downloads', items => { if (open === 'downloads') pop.replaceChildren(...draw.downloads({ items })); });

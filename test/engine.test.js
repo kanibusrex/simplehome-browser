@@ -51,6 +51,28 @@ test('hiding for every site, when asked for', () => {
   assert.equal(e.css(page), '.ad{display:none!important}');
   assert.equal(e.css('https://x.example/'), '.box{display:none!important}');
 });
+test('uBlock: example.* means that name under any ending', () => {
+  const e = make('||pop.test^$script,domain=example.*|~shop.example.*', 'video.*##.promo', '||x.test^$domain=~safe.*');
+  for (const from of ['https://example.com/', 'https://www.example.co.uk/']) assert.ok(blocks(e, 'https://pop.test/a.js', 'script', from), from);
+  for (const from of ['https://shop.example.com/', 'https://example.evil.com/', 'https://notexample.com/']) assert.ok(!blocks(e, 'https://pop.test/a.js', 'script', from), from);
+  assert.ok(!blocks(e, 'https://x.test/a.js', 'script', 'https://safe.org/') && blocks(e, 'https://x.test/a.js', 'script', 'https://other.org/'));
+  assert.match(e.css('https://www.video.net/a'), /\.promo/);
+  assert.equal(e.css('https://video.evil.net/a'), '');
+});
+test('uBlock: any address on one site, less the hosts let through', () => {
+  const e = make('*$script,3p,denyallow=cdn.test,domain=site.test', '$image,to=~ok.test,from=pics.test', '*$script,3p');
+  assert.ok(blocks(e, 'https://any.example/a.js', 'script', 'https://site.test/'));
+  assert.ok(!blocks(e, 'https://a.cdn.test/a.js', 'script', 'https://site.test/'));
+  assert.ok(!blocks(e, 'https://any.example/a.js', 'script', 'https://elsewhere.test/'));  // never on every site
+  assert.ok(blocks(e, 'https://any.example/a.png', 'image', 'https://pics.test/') && !blocks(e, 'https://ok.test/a.png', 'image', 'https://pics.test/'));
+});
+test('uBlock: parts for other browsers are left out, and badfilter takes a filter back', () => {
+  const e = make('!#if env_firefox', '||fox.test^', '!#if env_chromium', '||both.test^', '!#endif', '!#else', '||chrome.test^', '!#endif', '!#if !cap_html_filtering && env_chromium', '||here.test^', '!#endif', '!#if something(odd)', '||odd.test^', '!#endif',
+    '||gone.test^', '||gone.test^$badfilter', '||half.test^$script,3p', '||half.test^$3p,script,badfilter', 'a.test##^script:has(x)', 'a.test##+js(noop)');
+  for (const h of ['fox', 'both', 'odd', 'gone', 'half']) assert.ok(!blocks(e, `https://${h}.test/a.js`), h);
+  for (const h of ['chrome', 'here']) assert.ok(blocks(e, `https://${h}.test/a.js`), h);
+  assert.equal(e.css('https://a.test/'), '');
+});
 test('siteOf', () => {
   assert.equal(siteOf('a.b.example.com'), 'example.com');
   assert.equal(siteOf('www.bbc.co.uk'), 'bbc.co.uk');

@@ -41,11 +41,11 @@ export class Passwords {
     const url = tab.url, host = hostOf(url);
     if (!/^https?:/.test(url) || !host) return say('There’s nothing to fill on this page.');
     if (url.startsWith('http:') && !isLocal(host)) return say(`${host} isn’t using a secure connection, so 1Password won’t fill it.`);
-    say('Looking in 1Password…', { busy: true, detail: this.op.list ? '' : '1Password may ask to allow the browser (it calls it “electron”) to get CLI access: click Authorize.' });
+    say('Looking in 1Password…', { busy: true, detail: this.op.list ? '' : !this.op.running() ? 'Opening the 1Password app: unlock it when it asks.' : '1Password may ask to allow the browser (it calls it “electron”) to get CLI access: click Authorize.' });
     try {
       const found = this.op.matching(host, await this.op.logins(refresh));
       if (tab.url !== url) return win.closePop('login');
-      if (!found.length) return say(`No 1Password logins for ${bare(host)}.`, { again: 'Look again' });
+      if (!found.length) return say(`No 1Password logins for ${bare(host)}.`, { again: 'Look again', app: !!this.op.app });
       if (found.length === 1) return await this.fillItem(win, tab, found[0]);
       win.choices = { tab, url, found };
       say('Fill with', { items: found.slice(0, 12).map(i => ({ id: i.id, title: i.title, username: i.username || '(no username)' })) });
@@ -62,7 +62,7 @@ export class Passwords {
   failed(win, e) {
     if (e.kind === 'cancelled') { win.closePop('login'); win.toast(e.message); return; }
     if (!e.kind) console.error(e);
-    win.pop('login', { text: e.message, detail: e.raw && e.raw !== e.message ? e.raw : '', again: 'Try again' });
+    win.pop('login', { text: e.message, detail: e.raw && e.raw !== e.message ? e.raw : '', again: 'Try again', app: !!this.op.app });
   }
 
   async fillItem(win, tab, item) {
