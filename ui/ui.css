@@ -29,9 +29,8 @@ header, #side { transition: transform .2s cubic-bezier(.2, .8, .3, 1), visibilit
 #box input { flex: 1; border: 0; background: none; padding: 0 6px; }
 #box button { color: var(--muted); height: 100%; border-radius: 0; padding: 0 8px; }
 #box button:hover:not(:disabled) { color: var(--fg); }
-#progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 30%; background: var(--accent); opacity: 0; }
-.loading #progress { opacity: 1; animation: slide 1.4s steps(28) infinite alternate; }
-@keyframes slide { to { left: 70%; } }
+/* no CSS animation for loading: even one with steps() redraws at the screen's full rate, and takes that time from the page */
+#progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--accent); }
 #star.on { color: var(--accent) !important; } #star.on .icon { fill: currentColor; }
 #shield.on { color: var(--accent); }
 #private { color: var(--private); padding: 0 8px; display: none; } .private #private { display: block; }
@@ -51,8 +50,7 @@ header, #side { transition: transform .2s cubic-bezier(.2, .8, .3, 1), visibilit
 .tab img { width: 16px; height: 16px; flex: none; }
 .tab span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab button { height: 24px; padding: 0 4px; visibility: hidden; } .tab:hover button, .tab.on button, .tab.pinned button { visibility: visible; } .tab.pinned button { pointer-events: none; opacity: .6; }
-.tab.loading > .icon:first-child { color: var(--accent); animation: turn 1s steps(12) infinite; }
-@keyframes turn { to { rotate: 1turn; } }
+.tab.loading > .icon:first-child { color: var(--accent); }
 .tab.held { opacity: .5; } .tab.before::before { content: ""; position: absolute; inset: -2px 6px auto; height: 2px; background: var(--accent); } .row .tab.before::before { inset: 4px auto 4px -2px; height: auto; width: 2px; }
 
 #cover { position: fixed; inset: 0; z-index: 3; }

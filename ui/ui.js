@@ -71,6 +71,18 @@ function drop(e, d) {
   if (h?.moved && e.type === 'pointerup' && h.to != null) { const from = state.tabs.findIndex(t => t.id === h.id); tell('move', { id: h.id, to: h.to > from ? h.to - 1 : h.to }); }
 }
 
+// The loading bar creeps towards the end, in two small moves a second (see ui.css)
+let creep = null, crept = 0;
+function progress(on, again) {
+  if (on && creep && !again) return;
+  clearInterval(creep);
+  creep = null;
+  const draw = () => { $('progress').style.width = crept + '%'; };
+  crept = on ? 12 : 0;
+  draw();
+  if (on) creep = setInterval(() => { crept += (92 - crept) * 0.12; draw(); if (crept > 90) { clearInterval(creep); creep = true; } }, 500);
+}
+
 browser.on('mode', m => { root.dataset.mode = m; });
 browser.on('state', s => {
   const switched = s.current !== state.current, count = s.tabs.length;
@@ -78,6 +90,7 @@ browser.on('state', s => {
   document.documentElement.style.setProperty('--side', s.side + 'px');
   root.dataset.mode = s.mode;
   for (const [c, on] of Object.entries({ private: s.private, loading: s.loading, row: !s.sideways })) root.classList.toggle(c, on);
+  progress(s.loading, switched);
   const at = s.sideways ? $('side') : $('row');
   if ($('tabs').parentNode !== at) at.append(...(s.sideways ? [$('new'), $('tabs')] : [$('tabs'), $('new')]));
   for (const id of rows.keys()) if (!s.tabs.some(t => t.id === id)) rows.delete(id);

@@ -1,7 +1,7 @@
 {
   "name": "simplehome-browser",
   "productName": "SimpleHome Browser",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "SimpleHome Browser on Chromium's engine (Electron)",
   "type": "module",
   "main": "main.js",
